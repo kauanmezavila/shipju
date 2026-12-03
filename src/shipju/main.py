@@ -60,6 +60,13 @@ def main():
         action="store_true", 
         help="Run without writing"
     )
+
+    backfill_parser.add_argument(
+        "-n", 
+        "--no-ignore", 
+        action="store_true", 
+        help="Don't ignore releases without commits"
+    )
     
 
     args = parser.parse_args()
@@ -129,10 +136,32 @@ def main():
         n_inblank = 0
         for release_name, release_data in data.items():
             n_releases += 1
-            if release_name != "unreleased":
+
+            # Logic for ignoring or not unreleased
+            if args.no_ignore:
+                    run = True
+
+            else:
+                if release_name != "unreleased":
+                    run = True
+                else:
+                    run = False
+
+            if run == True:
                 n_valid += 1
-                if len(release_data["commits"]) > 0:
-                    n_inblank += 1
+
+                # Logic for ignoring or not 0 commits
+                if args.no_ignore:
+                    run = True
+
+                else:
+                    if len(release_data["commits"]) > 0:
+                        run = True
+                    else:
+                        run = False
+                        n_inblank += 1
+
+                if run:
                     for category, items in release_data["report"]["groups"].items():
                         if not items:
                             continue
@@ -160,12 +189,12 @@ def main():
                         content_cache = ""
         print(f"\n{GREEN}Backfilling concluded!{RESET}")
         print(fr"""Some stats of what was {GREEN}{state2}{RESET} and what was {BRIGHT_RED}not{RESET}:
-- Identified releases: {GREEN}{n_releases}{RESET}
+- Identified releases: {YELLOW}{n_releases}{RESET}
 {DIM}  \[All iterations]{RESET}
-- Released ones: {GREEN}{n_valid}{RESET}
-{DIM}  \[You can expect at maximun 2]{RESET}
 - Ignored: {BRIGHT_RED}{n_inblank + (n_releases - n_valid)}{RESET}
-{DIM}  \[0 commits]{RESET}
+{DIM}  \[0 commits, unreleased]{RESET}
+- {state2.capitalize()}: {GREEN}{n_valid - n_inblank}{RESET}
+{DIM}  \[Valid versions]{RESET}
 """)
         if args.dry_run:
             print(f"{BOLD}Expected lines to write: {GREEN}{n_content_cache * 2}{RESET}")
