@@ -1,0 +1,19 @@
+[project]
+name = "shipju"
+version = "0.1.0"
+description = "The Release Assistent"
+readme = "README.md"
+authors = [
+    { name = "Kauan M.", email = "kmlresearchlabs@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "GitPython"
+]
+
+[project.scripts]
+shipju = "shipju.main:main"
+
+[build-system]
+requires = ["uv_build>=0.12.13,<0.13.0"]
+build-backend = "uv_build"

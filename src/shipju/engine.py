@@ -1,0 +1,473 @@
+import re
+from collections.abc import Sequence
+
+from pathlib import Path
+from git import Repo, InvalidGitRepositoryError
+
+from .colors import *
+
+def classify_commits(commits: Sequence[object]) -> dict:
+    aliases = {
+        "feat": "feat",
+        "feature": "feat",
+
+        "fix": "fix",
+        "bug": "fix",
+        "bugfix": "fix",
+        "hotfix": "fix",
+
+        "docs": "docs",
+        "doc": "docs",
+        "documentation": "docs",
+
+        "perf": "perf",
+        "performance": "perf",
+
+        "refactor": "refactor",
+
+        "test": "test",
+        "tests": "test",
+
+        "build": "build",
+        "deps": "build",
+        "dependency": "build",
+        "dependencies": "build",
+
+        "ci": "ci",
+
+        "style": "style",
+
+        "revert": "revert",
+
+        "chore": "chore",
+        "maintenance": "chore",
+
+        "security": "security",
+        "sec": "security",
+
+        "merge": "merge"
+    }
+
+    labels = {
+        "feat": "feature",
+        "fix": "bug fix",
+        "docs": "documentation",
+        "perf": "performance",
+        "refactor": "refactoring",
+        "test": "test",
+        "build": "build",
+        "ci": "continuous integration",
+        "style": "style",
+        "revert": "revert",
+        "chore": "maintenance",
+        "security": "security",
+        "merge": "merge",
+        "other": "uncategorized"
+    }
+
+    group_names = {
+        "feat": "features",
+        "fix": "bug_fixes",
+        "docs": "documentation",
+        "perf": "performance",
+        "refactor": "refactoring",
+        "test": "tests",
+        "build": "build",
+        "ci": "ci",
+        "style": "style",
+        "revert": "reverts",
+        "chore": "maintenance",
+        "security": "security",
+        "merge": "merges",
+        "other": "other"
+    }
+
+    patterns = [
+        (
+            "security",
+            r"^(?:security\b|segurança\b|corrige vulnerabilidade\b|"
+            r"fix(?:es|ed)? security\b|fix(?:es|ed)? vulnerability\b)"
+        ),
+        (
+            "revert",
+            r"^(?:revert(?:ed)?\b|reverte(?:r|u|ndo)?\b)"
+        ),
+        (
+            "merge",
+            r"^merge\b"
+        ),
+        (
+            "docs",
+            r"^(?:docs?\b|documenta(?:ção|r)\b|"
+            r"atualiza(?:r)? documentação\b|readme\b|manual\b|guia\b|"
+            r"update (?:the )?docs?\b|write docs?\b)"
+        ),
+        (
+            "test",
+            r"^(?:test(?:s|ing)?\b|add tests?\b|"
+            r"adiciona testes?\b|cria testes?\b|cobertura de testes\b)"
+        ),
+        (
+            "perf",
+            r"^(?:perf\b|performance\b|"
+            r"optim(?:ize|izes|ized|izing|ization)\b|"
+            r"optimise\b|otimiza(?:r|ndo|do)?\b|"
+            r"melhora performance\b|improve performance\b)"
+        ),
+        (
+            "refactor",
+            r"^(?:refactor(?:ing|ed)?\b|"
+            r"refatora(?:r|ndo|do)?\b|reestrutura(?:r|ndo|do)?\b)"
+        ),
+        (
+            "fix",
+            r"^(?:fix(?:es|ed|ing)?\b|hotfix\b|bugfix\b|"
+            r"corrige(?:r|ndo|do)?\b|conserta(?:r|ndo|do)?\b|"
+            r"resolve(?:s|d)?\b|resolves\b|soluciona(?:r|ndo|do)?\b)"
+        ),
+        (
+            "feat",
+            r"^(?:add(?:s|ed|ing)?\b|implement(?:s|ed|ing)?\b|"
+            r"create(?:s|d|ing)?\b|introduz(?:ir|indo|ido)?\b|"
+            r"adiciona(?:r|ndo|do)?\b|cria(?:r|ndo|do)?\b|"
+            r"implementa(?:r|ndo|do)?\b|"
+            r"new feature\b|nova funcionalidade\b|"
+            r"support for\b|suporte a\b)"
+        ),
+        (
+            "ci",
+            r"^(?:ci\b|pipeline\b|workflow\b|"
+            r"github actions\b|continuous integration\b)"
+        ),
+        (
+            "build",
+            r"^(?:build\b|deps?\b|dependencies\b|"
+            r"dependências\b|atualiza dependências\b|"
+            r"upgrade dependencies\b|update dependencies\b)"
+        ),
+        (
+            "style",
+            r"^(?:style\b|format(?:ting)?\b|lint\b|"
+            r"formata(?:r|ndo|do)?\b|ajusta formatação\b)"
+        ),
+        (
+            "chore",
+            r"^(?:chore\b|maintenance\b|manutenção\b|"
+            r"cleanup\b|limpeza\b|atualiza configuração\b)"
+        )
+    ]
+
+    groups = {
+        name: [] for name in group_names.values()
+    }
+
+    classified_commits = []
+
+    conventional_pattern = re.compile(
+        r"^(?P<type>[a-z][a-z0-9-]*)"
+        r"(?:\((?P<scope>[^()\r\n]+)\))?"
+        r"(?P<breaking>!)?:\s*"
+        r"(?P<description>.+)$",
+        re.IGNORECASE
+    )
+
+    bracket_pattern = re.compile(
+        r"^\[(?P<type>[a-z][a-z0-9-]*)\]\s*(?P<description>.+)$",
+        re.IGNORECASE
+    )
+
+    for commit in commits:
+        if isinstance(commit, dict):
+            item = commit.copy()
+
+        else:
+            author = getattr(commit, "author", None)
+            committed_datetime = getattr(commit, "committed_datetime", None)
+
+            item = {
+                "hash": getattr(commit, "hexsha", None),
+                "author": getattr(author, "name", None),
+                "date": str(committed_datetime) if committed_datetime else None,
+                "message": getattr(commit, "message", str(commit)).strip()
+            }
+
+        if not item.get("author"):
+            item["author"] = item.get("autor")
+
+        item.setdefault("hash", None)
+        item.setdefault("author", None)
+        item.setdefault("date", None)
+        item.setdefault("message", "")
+
+        message = str(item.get("message") or "").strip()
+        lines = message.splitlines()
+
+        subject = lines[0].strip() if lines else ""
+        body = "\n".join(lines[1:])
+
+        commit_type = None
+        scope = None
+        description = subject
+        confidence = 0.0
+        classified_by = "fallback"
+
+        breaking = bool(
+            re.search(
+                r"(?im)^\s*BREAKING(?:[\s-]+CHANGE)?\s*:",
+                body
+            )
+        )
+
+        match = conventional_pattern.match(subject)
+
+        if match:
+            raw_type = match.group("type").lower()
+            normalized_type = aliases.get(raw_type)
+
+            if normalized_type:
+                commit_type = normalized_type
+                scope = match.group("scope")
+                description = match.group("description")
+                breaking = breaking or bool(match.group("breaking"))
+                confidence = 0.99
+                classified_by = "conventional"
+
+        if not commit_type:
+
+            match = bracket_pattern.match(subject)
+
+            if match:
+                raw_type = match.group("type").lower()
+                normalized_type = aliases.get(raw_type)
+
+                if normalized_type:
+                    commit_type = normalized_type
+                    description = match.group("description")
+                    confidence = 0.96
+                    classified_by = "bracket-prefix"
+
+        if not commit_type:
+
+            for category, pattern in patterns:
+
+                if re.search(pattern, subject, re.IGNORECASE):
+                    commit_type = category
+                    confidence = 0.85
+                    classified_by = "heuristic"
+                    break
+
+        if not commit_type:
+            commit_type = "other"
+            confidence = 0.0
+
+        if breaking:
+            semver = "major"
+
+        elif commit_type == "feat":
+            semver = "minor"
+
+        elif commit_type in ("fix", "perf"):
+            semver = "patch"
+
+        else:
+            semver = None
+
+        item.update({
+            "type": commit_type,
+            "category": labels[commit_type],
+            "scope": scope,
+            "description": description,
+            "breaking": breaking,
+            "semver": semver,
+            "confidence": confidence,
+            "classified_by": classified_by
+        })
+
+        classified_commits.append(item)
+
+        group = group_names[commit_type]
+        groups[group].append(item)
+
+    summary = {
+        "total": len(classified_commits),
+        "classified": sum(
+            1 for c in classified_commits if c["type"] != "other"
+        ),
+        "uncategorized": len(groups["other"]),
+        "breaking_changes": sum(
+            1 for c in classified_commits if c["breaking"]
+        ),
+        "groups": {
+            name: len(items)
+            for name, items in groups.items()
+        }
+    }
+
+    bump_priority = {
+        "patch": 1,
+        "minor": 2,
+        "major": 3
+    }
+
+    bump = max(
+        (
+            commit["semver"]
+            for commit in classified_commits
+            if commit["semver"] is not None
+        ),
+        key=lambda semver: bump_priority[semver],
+        default=None
+    )
+
+    return {
+        "summary": summary,
+        "groups": groups,
+        "commits": classified_commits,
+        "bump": bump
+    }
+
+
+
+def extract_version(version: str) -> list[int]:
+    numbers = [int(n) for n in re.findall(r'\d+', str(version))]
+    return (numbers + [0, 0, 0])[:3]
+
+def get_latest_release(tags):
+    valid_tags = [
+        tag for tag in tags
+        if re.fullmatch(r'v?\d+\.\d+\.\d+', tag[0])
+    ]
+
+    if not valid_tags:
+        return None
+
+    return max(
+        valid_tags,
+        key=lambda tag: tuple(extract_version(tag[0]))
+    )
+
+SEMVER_PATTERN = re.compile(
+    r"^(?P<prefix>[vV]?)"
+    r"(?P<major>0|[1-9]\d*)\."
+    r"(?P<minor>0|[1-9]\d*)\."
+    r"(?P<patch>0|[1-9]\d*)"
+    r"(?:-(?P<prerelease>(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?"
+    r"(?:\+(?P<build>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
+)
+
+
+def add_version(version: str, bump: str | None) -> str:
+    version = version.strip()
+
+    if bump is None:
+        return version
+
+    match = SEMVER_PATTERN.fullmatch(version)
+
+    if not match:
+        raise ValueError(f"Invalid Semantic Version: {version}")
+
+    prefix = match.group("prefix")
+
+    major = int(match.group("major"))
+    minor = int(match.group("minor"))
+    patch = int(match.group("patch"))
+
+    if bump == "major":
+        major += 1
+        minor = 0
+        patch = 0
+
+    elif bump == "minor":
+        minor += 1
+        patch = 0
+
+    elif bump == "patch":
+        patch += 1
+
+    else:
+        raise ValueError(f"Invalid bump: {bump}")
+    
+    return f"{prefix}{major}.{minor}.{patch}"
+
+def get_commits_after_release(repo, release):
+    if not release:
+        return list(repo.iter_commits())
+
+    commits = []
+    release_hash = release[1]
+
+    for commit in repo.iter_commits(f"{release_hash}..HEAD"):
+        commits.append({
+            "hash": commit.hexsha,
+            "author": commit.author.name,
+            "date": str(commit.committed_datetime),
+            "message": commit.message.strip()
+        })
+
+    return commits
+
+def inspect_repository(path):
+    commits = []
+    tags = []
+    new_commits = []
+    last_release = ["None", ""]
+
+    try:
+
+        repo = Repo(path)
+
+        for tag in repo.tags:
+            tags.append([tag.name, tag.commit.hexsha])
+
+        last_release = get_latest_release(tags) or ["None", ""]
+        new_commits = get_commits_after_release(repo, last_release)
+
+        print(f"\n{BOLD}Repo:         {RESET}{GREEN}{str(Path(path).resolve()).split("/")[-1]}{RESET}")
+        print(f"{BOLD}Branch:       {RESET}{GREEN}{repo.active_branch.name}{RESET}")
+        print(f"{BOLD}Last Release: {RESET}{GREEN}{last_release[0]}{RESET}")
+        print(f"{BOLD}Last commit:  {RESET}{GREEN}{repo.head.commit.hexsha[:8]}{RESET}")
+        print(f"{BOLD}Git Dir:      {RESET}{GREEN}{repo.git_dir}{RESET}")
+
+        print(f"\n{BOLD}Last Commits{RESET}\n{"=" * 60}")
+
+        for commit in repo.iter_commits():
+            commits.append({
+                "hash": commit.hexsha,
+                "autor": commit.author.name,
+                "date": str(commit.committed_datetime),
+                "message": commit.message.strip()
+            })
+            if len(commits) < 10:
+                print(f"""- {commit.hexsha[:8]} {DIM}({commit.author.name}){RESET}
+    - {commit.message.strip()}
+    - {DIM}{str(commit.committed_datetime)}{RESET}
+""")
+        else:
+            if len(tags) > 10:
+                print(fr"\ And more {len(commits) - 10}")
+
+        print(f"\n{BOLD}Tags{RESET}\n{"="*60}")
+
+        biggest = 0
+        tags.reverse()
+        for tag in tags:
+            if len(tag[0]) + len(tag[1]) > biggest:
+                biggest = len(tag[0]) + len(tag[1][:8])
+
+        i = 0
+        for tag in tags:
+            if i <= 10:
+                i += 1
+                padding = " " + " " * (biggest - len(tag[0])) if len(tag[0]) <= biggest else ""
+                print(f"- {tag[0]} {padding} {DIM}({tag[-1][:8]}){RESET}")
+        else:
+            if len(tags) > 10:
+                print(rf"\ And more {len(tags) - 10}")
+
+    except InvalidGitRepositoryError:
+        print("Error: dir ins't a Git repo.")
+    except Exception as e:
+        print(f"Error: {e}")
+
+    return {"commits": commits, "tags": tags, "new_commits": new_commits, "n_new_commits": len(new_commits), "last_release": last_release, "report": classify_commits(new_commits)}
