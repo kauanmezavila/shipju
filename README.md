@@ -1,7 +1,7 @@
 <div align="center">
   <h1>ShipJu</h1>
   <p>The Release Assistent</p>
-  <p><b>v0.2.0: The differ classifier releaser</b></p>
+  <p><b>v0.2.1: The differ classifier releaser</b></p>
 </div>
 
 # What it is
