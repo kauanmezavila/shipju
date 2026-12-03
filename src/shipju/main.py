@@ -28,6 +28,40 @@ def main():
         help="The path of the Git Repo"
     )
 
+
+    write_parser = subparsers.add_parser(
+            "write",
+            help="Write the changelog"
+        )
+    
+    write_parser.add_argument(
+        "path",
+        nargs="?",
+        default=".",
+        help="The path of the Git Repo"
+    )
+
+
+    backfill_parser = subparsers.add_parser(
+        "backfill",
+        help="Backfill release information"
+    )
+
+    backfill_parser.add_argument(
+        "path",
+        nargs="?",
+        default=".",
+        help="The path of the Git Repo"
+    )
+
+    backfill_parser.add_argument(
+        "-d", 
+        "--dry-run", 
+        action="store_true", 
+        help="Run without writing"
+    )
+    
+
     args = parser.parse_args()
 
     if args.command == "inspect":
@@ -72,3 +106,66 @@ def main():
             name = "CHANGELOG-safe.md"
 
         write_md(Path(args.path).resolve() / name, create_changelog(add_version(data["last_release"][0], result["bump"]), content, data["new_commits"], data["n_new_commits"], data["report"]))
+
+    if args.command == "backfill":
+        content_cache = ""
+        n_content_cache = 0
+
+        if not args.dry_run:
+            state = " and writing"
+            state2 = "writed"
+
+        else:
+            state = ""
+            state2 = "readed"
+
+        print(f"{YELLOW}Starting to read all git commits...{RESET}")
+        data =  group_commits_by_release(args.path)
+
+        print(f"\nFiltering{state}...")
+
+        n_releases = 0
+        n_valid = 0
+        n_inblank = 0
+        for release_name, release_data in data.items():
+            n_releases += 1
+            if release_name != "unreleased":
+                n_valid += 1
+                if len(release_data["commits"]) > 0:
+                    n_inblank += 1
+                    for category, items in release_data["report"]["groups"].items():
+                        if not items:
+                            continue
+            
+                    name = "CHANGELOG.md"
+                    file_path = Path(args.path).resolve() / name
+                    if file_path.is_file():
+                        with open(Path(args.path).resolve() / "CHANGELOG.md", 'r', encoding='utf-8') as file:
+                            content = file.read()
+
+                    else:
+                        file_path = Path(args.path).resolve() / "CHANGELOG-safe.md"
+                        if file_path.is_file():
+                            with open(Path(args.path).resolve() / "CHANGELOG-safe.md", 'r', encoding='utf-8') as file:
+                                content = file.read()
+
+                        else:
+                            content = ""
+
+                    if not args.dry_run:
+                        write_md(Path(args.path).resolve() / "CHANGELOG-safe.md", create_changelog(release_name, content, release_data["commits"], len(release_data["commits"]), release_data["report"]))
+                    else:
+                        content_cache += create_changelog(release_name, content_cache, release_data["commits"], len(release_data["commits"]), release_data["report"])
+                        n_content_cache += len(content_cache.splitlines())
+                        content_cache = ""
+        print(f"\n{GREEN}Backfilling concluded!{RESET}")
+        print(fr"""Some stats of what was {GREEN}{state2}{RESET} and what was {BRIGHT_RED}not{RESET}:
+- Identified releases: {GREEN}{n_releases}{RESET}
+{DIM}  \[All iterations]{RESET}
+- Released ones: {GREEN}{n_valid}{RESET}
+{DIM}  \[You can expect at maximun 2]{RESET}
+- Ignored: {BRIGHT_RED}{n_inblank + (n_releases - n_valid)}{RESET}
+{DIM}  \[0 commits]{RESET}
+""")
+        if args.dry_run:
+            print(f"{BOLD}Expected lines to write: {GREEN}{n_content_cache * 2}{RESET}")

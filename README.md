@@ -1,13 +1,14 @@
 <div align="center">
   <h1>ShipJu</h1>
   <p>The Release Assistent</p>
-  <p><b>v0.1.0: The differ classifier releaser</b></p>
+  <p><b>v0.2.0: The differ classifier releaser</b></p>
 </div>
 
 # What it is
 
 Tired of EVERY time needing to write ALL the changes on the changelog and it still a mess?
 Still trying to see what the best next semantic version?
+An old repo without a decent CHANGELOG.md and THOUSANDS of commits?
 
 **ShipJu CAN SOLVE IT!**
 
@@ -18,10 +19,10 @@ The project is born to make a simple thing: your releases more easier.
 - Inspect Git Repos
 - Create changelogs with the commits
 - Suggest the next semantic version
+- Make CHANGELOG.md's of the entire Git history
 
 # What it WILL do
 
-- Make CHANGELOG.md's of th entire Git history
 - Better semantic versioning sugestion
 - Automate releases binaries creations
 - Automate Git releases

@@ -17,8 +17,7 @@ def create_changelog(version, precontent, commits, number_newcommits, report):
         for group, commits in commits_report.items()
     )
     
-    changelog = f"""
-# {version}
+    changelog = f"""# {version}
 
 ## Summary
 
@@ -35,8 +34,7 @@ def create_changelog(version, precontent, commits, number_newcommits, report):
 
 {report_string}
 
-{precontent}
-"""
+{precontent}"""
     return changelog
 
 def write_md(name, content):

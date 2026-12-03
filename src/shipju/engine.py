@@ -407,6 +407,90 @@ def get_commits_after_release(repo, release):
 
     return commits
 
+
+def group_commits_by_release(path):
+    tags = []
+
+    repo = Repo(path)
+
+    for tag in repo.tags:
+        if SEMVER_PATTERN.fullmatch(tag.name):
+            tags.append({
+                "name": tag.name,
+                "hash": tag.commit.hexsha,
+                "commit": tag.commit,
+                "version": extract_version(tag.name)
+            })
+
+    tags.sort(key=lambda t: tuple(t["version"]))
+
+    result = {}
+
+    previous_commit = None
+
+    for tag in tags:
+        release_name = tag["name"]
+        release_commit = tag["commit"]
+
+        if previous_commit is None:
+            commits = list(
+                repo.iter_commits(release_commit.hexsha)
+            )
+        else:
+            commits = list(
+                repo.iter_commits(
+                    f"{previous_commit.hexsha}..{release_commit.hexsha}"
+                )
+            )
+
+        result[release_name] = {
+            "version": release_name,
+            "hash": release_commit.hexsha,
+            "date": str(release_commit.committed_datetime),
+            "commits": [
+                {
+                    "hash": commit.hexsha,
+                    "author": commit.author.name,
+                    "date": str(commit.committed_datetime),
+                    "message": commit.message.strip()
+                }
+                for commit in commits
+            ],
+            "report": classify_commits(commits)
+        }
+
+        previous_commit = release_commit
+
+
+    if tags:
+        last_tag = tags[-1]
+        unreleased_commits = list(
+            repo.iter_commits(
+                f"{last_tag['commit'].hexsha}..HEAD"
+            )
+        )
+    else:
+        unreleased_commits = list(repo.iter_commits())
+
+    result["unreleased"] = {
+        "version": None,
+        "hash": None,
+        "date": None,
+        "commits": [
+            {
+                "hash": commit.hexsha,
+                "author": commit.author.name,
+                "date": str(commit.committed_datetime),
+                "message": commit.message.strip()
+            }
+            for commit in unreleased_commits
+        ],
+        "report": classify_commits(unreleased_commits)
+    }
+
+    return result
+
+
 def inspect_repository(path):
     commits = []
     tags = []
