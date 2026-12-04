@@ -355,8 +355,9 @@ SEMVER_PATTERN = re.compile(
     r"(?:\+(?P<build>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
 )
 
-
-def add_version(version: str, bump: str | None) -> str:
+def add_version(version: str | None, bump: str | None) -> str:
+    if version is None:
+        version = "v0.0.0"
     version = version.strip()
 
     if bump is None:
@@ -387,11 +388,11 @@ def add_version(version: str, bump: str | None) -> str:
 
     else:
         raise ValueError(f"Invalid bump: {bump}")
-    
+
     return f"{prefix}{major}.{minor}.{patch}"
 
 def get_commits_after_release(repo, release):
-    if not release:
+    if not release or not release[1]:
         return list(repo.iter_commits())
 
     commits = []
@@ -495,7 +496,7 @@ def inspect_repository(path):
     commits = []
     tags = []
     new_commits = []
-    last_release = ["None", ""]
+    last_release = [None, ""]
 
     try:
 
@@ -504,7 +505,7 @@ def inspect_repository(path):
         for tag in repo.tags:
             tags.append([tag.name, tag.commit.hexsha])
 
-        last_release = get_latest_release(tags) or ["None", ""]
+        last_release = get_latest_release(tags) or [None, ""]
         new_commits = get_commits_after_release(repo, last_release)
 
         print(f"\n{BOLD}Repo:         {RESET}{GREEN}{str(Path(path).resolve()).split("/")[-1]}{RESET}")

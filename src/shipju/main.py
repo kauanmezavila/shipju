@@ -119,7 +119,7 @@ def main():
             for commit in items:
                 print(f"- {commit['description']}")
 
-        print(f"\n{BOLD}Recommended next version: {GREEN}{add_version(data["last_release"][0], result["bump"])}{RESET}")
+        print(f"\n{BOLD}Recommended next version: {GREEN}{add_version(None if data["last_release"][0] == "None" else data["last_release"][0], result["bump"])}{RESET}")
         print(f"\n{DIM}To write the changelog, run: {YELLOW}shipju write {args.path}{RESET}")
 
     if args.command == "write":
@@ -146,7 +146,7 @@ def main():
             content = ""
             name = "CHANGELOG-safe.md"
 
-        write_md(Path(args.path).resolve() / name, create_changelog(add_version(data["last_release"][0], result["bump"]), content, data["new_commits"], data["n_new_commits"], data["report"]))
+        write_md(Path(args.path).resolve() / name, create_changelog(add_version(None if data["last_release"][0] == "None" else data["last_release"][0], result["bump"]), content, data["new_commits"], data["n_new_commits"], data["report"]))
 
     if args.command == "backfill":
         content_cache = ""
