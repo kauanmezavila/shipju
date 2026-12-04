@@ -6,9 +6,43 @@ from .colors import *
 from .engine import *
 from .md import *
 
+# Default banner
+#           _____ _     _            _       
+# ______   / ____| |   (_)          | |      
+#       | | (___ | |__  _ _ __      | |_   _ 
+#     __|__\___ \| '_ \| | '_ \ _   | | | | |
+#    |     _|__) | | | | | |_) | |__| | |_| |
+# ___|    |_____/|_| |_|_| .__/ \____/ \__,_|
+#    |______|            | |                 
+#                        |_|  
+def banner():
+    print(fr"""
+{WHITE + BOLD}          _____ _     _            {BRIGHT_BLUE}_       
+{BRIGHT_BLUE + BOLD}______ {RESET + WHITE + BOLD}  / ____| |   (_)          {BRIGHT_BLUE}| |      
+{BRIGHT_BLUE + BG_BRIGHT_BLUE + BOLD}|     |{RESET + WHITE + BOLD} | (___ | |__  _ _ __      {BRIGHT_BLUE}| |{BRIGHT_RED}_   _ 
+{BRIGHT_BLUE + BG_BRIGHT_BLUE + BOLD}|   __|{RESET + BOLD}__{WHITE}\___ \| '_ \| | '_ \ {BRIGHT_BLUE}_   | |{BRIGHT_RED} | | |
+{BRIGHT_BLUE + BG_BRIGHT_BLUE + BOLD}|  |{BRIGHT_RED + BG_BRIGHT_RED}     {WHITE}_{BRIGHT_RED}|{RESET + WHITE + BOLD}__) | | | | | |_) {BRIGHT_BLUE}| |__| |{BRIGHT_RED} |_| |
+{BRIGHT_BLUE + BG_BRIGHT_BLUE + BOLD}|__|{BRIGHT_RED + BG_BRIGHT_RED}    {RESET + WHITE + BOLD}|_____/|_| |_|_| .__/{BRIGHT_BLUE} \____/{BRIGHT_RED} \__,_|
+   {BRIGHT_RED + BG_BRIGHT_RED + BOLD}|______|{RESET + WHITE + BOLD}            | |                 
+                       |_|{RESET}
+{gradient("============================================", (0, 0, 255), (255, 0, 0), bright=True)}
+> The Release Assistant, by {gradient("Kauan M.", (0, 0, 255), (255, 0, 0), bright=True)}
+{DIM}> {gradient("[https://github.com/kauanmezavila/shipju]", (0, 0, 255), (255, 0, 0), bright=True)}{DIM}{RESET}
+""")
+
+
+
 def main():
+    banner()
     parser = argparse.ArgumentParser(
         description="ShipJu - The Release Assistent"
+    )
+
+    parser.add_argument(
+        "-v", 
+        "--version", 
+        action="store_true", 
+        help="Shows the version"   
     )
 
     subparsers = parser.add_subparsers(
