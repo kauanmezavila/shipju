@@ -99,7 +99,14 @@ def main():
         "-n", 
         "--no-ignore", 
         action="store_true", 
-        help="Don't ignore releases without commits"
+        help="Don't ignore nothing, disables the filter"
+    )
+
+    backfill_parser.add_argument(
+        "-f", 
+        "--folder", 
+        action="store_true", 
+        help="Organizes in folders besides a single file, good for large repos"
     )
     
 
@@ -152,6 +159,13 @@ def main():
         content_cache = ""
         n_content_cache = 0
 
+        def state_folders(use, value):
+            if use:
+                return fr"""- Created folders: {GREEN}{value}{RESET}
+{DIM}  \[Valid versions]{RESET}"""
+            else:
+                return ""
+
         if not args.dry_run:
             state = " and writing"
             state2 = "writed"
@@ -164,6 +178,8 @@ def main():
         data =  group_commits_by_release(args.path)
 
         print(f"\nFiltering{state}...")
+
+        n_folders = 0
 
         n_releases = 0
         n_valid = 0
@@ -217,10 +233,19 @@ def main():
 
                     if not args.dry_run:
                         write_md(Path(args.path).resolve() / "CHANGELOG-safe.md", create_changelog(release_name, content, release_data["commits"], len(release_data["commits"]), release_data["report"]))
+
+                    if not args.dry_run and args.folder:
+                        Path(Path(args.path).resolve() / "releases" / release_name).mkdir(parents=True, exist_ok=True)
+                        n_folders += 1
+                        write_md(Path(args.path).resolve() / "releases" / release_name / "CHANGELOG-safe.md", create_changelog(release_name, content, release_data["commits"], len(release_data["commits"]), release_data["report"]))       
+                    
                     else:
-                        content_cache += create_changelog(release_name, content_cache, release_data["commits"], len(release_data["commits"]), release_data["report"])
-                        n_content_cache += len(content_cache.splitlines())
-                        content_cache = ""
+                        if not args.folder:
+                            content_cache += create_changelog(release_name, content_cache, release_data["commits"], len(release_data["commits"]), release_data["report"])
+                            n_content_cache += len(content_cache.splitlines())
+                            content_cache = ""
+                        else:
+                            n_folders += 1
         print(f"\n{GREEN}Backfilling concluded!{RESET}")
         print(fr"""Some stats of what was {GREEN}{state2}{RESET} and what was {BRIGHT_RED}not{RESET}:
 - Identified releases: {YELLOW}{n_releases}{RESET}
@@ -229,6 +254,10 @@ def main():
 {DIM}  \[0 commits, unreleased]{RESET}
 - {state2.capitalize()}: {GREEN}{n_valid - n_inblank}{RESET}
 {DIM}  \[Valid versions]{RESET}
+{state_folders(args.folder, n_folders + 1)}
 """)
-        if args.dry_run:
+        if args.dry_run and not args.folder:
             print(f"{BOLD}Expected lines to write: {GREEN}{n_content_cache * 2}{RESET}")
+        
+        if args.dry_run and args.folder:
+            print(f"{BOLD}Expected folders + files: {GREEN}{n_folders + 1 + (n_valid - n_inblank)}{RESET}")
