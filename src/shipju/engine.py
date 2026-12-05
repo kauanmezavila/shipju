@@ -1,180 +1,236 @@
 import re
-from collections.abc import Sequence
 
 from pathlib import Path
+from collections.abc import Sequence
 from git import Repo, InvalidGitRepositoryError
 
 from .colors import *
 
-def classify_commits(commits: Sequence[object]) -> dict:
-    aliases = {
-        "feat": "feat",
-        "feature": "feat",
+# ============================================================================
+# In past commits you can see the past code, it was a performatic mess
+# (like REGEX being recompiled a LOT of times), so this way it can work better
+# ============================================================================
 
-        "fix": "fix",
-        "bug": "fix",
-        "bugfix": "fix",
-        "hotfix": "fix",
+COMMIT_ALIASES = {
+    "feat": "feat",
+    "feature": "feat",
+    "fix": "fix",
+    "bug": "fix",
+    "bugfix": "fix",
+    "hotfix": "fix",
+    "docs": "docs",
+    "doc": "docs",
+    "documentation": "docs",
+    "perf": "perf",
+    "performance": "perf",
+    "refactor": "refactor",
+    "test": "test",
+    "tests": "test",
+    "build": "build",
+    "deps": "build",
+    "dependency": "build",
+    "dependencies": "build",
+    "ci": "ci",
+    "style": "style",
+    "revert": "revert",
+    "chore": "chore",
+    "maintenance": "chore",
+    "security": "security",
+    "sec": "security",
+    "merge": "merge",
+}
 
-        "docs": "docs",
-        "doc": "docs",
-        "documentation": "docs",
 
-        "perf": "perf",
-        "performance": "perf",
+COMMIT_LABELS = {
+    "feat": "feature",
+    "fix": "bug fix",
+    "docs": "documentation",
+    "perf": "performance",
+    "refactor": "refactoring",
+    "test": "test",
+    "build": "build",
+    "ci": "continuous integration",
+    "style": "style",
+    "revert": "revert",
+    "chore": "maintenance",
+    "security": "security",
+    "merge": "merge",
+    "other": "uncategorized",
+}
 
-        "refactor": "refactor",
 
-        "test": "test",
-        "tests": "test",
+COMMIT_GROUP_NAMES = {
+    "feat": "features",
+    "fix": "bug_fixes",
+    "docs": "documentation",
+    "perf": "performance",
+    "refactor": "refactoring",
+    "test": "tests",
+    "build": "build",
+    "ci": "ci",
+    "style": "style",
+    "revert": "reverts",
+    "chore": "maintenance",
+    "security": "security",
+    "merge": "merges",
+    "other": "other",
+}
 
-        "build": "build",
-        "deps": "build",
-        "dependency": "build",
-        "dependencies": "build",
 
-        "ci": "ci",
+BUMP_PRIORITY = {"patch": 1, "minor": 2, "major": 3}
 
-        "style": "style",
 
-        "revert": "revert",
+CONVENTIONAL_PATTERN = re.compile(
+    r"^(?P<type>[a-z][a-z0-9-]*)"
+    r"(?:\((?P<scope>[^()\r\n]+)\))?"
+    r"(?P<breaking>!)?:\s*"
+    r"(?P<description>.+)$",
+    re.IGNORECASE,
+)
 
-        "chore": "chore",
-        "maintenance": "chore",
 
-        "security": "security",
-        "sec": "security",
+BRACKET_PATTERN = re.compile(
+    r"^\[(?P<type>[a-z][a-z0-9-]*)\]\s*(?P<description>.+)$", re.IGNORECASE
+)
 
-        "merge": "merge"
-    }
 
-    labels = {
-        "feat": "feature",
-        "fix": "bug fix",
-        "docs": "documentation",
-        "perf": "performance",
-        "refactor": "refactoring",
-        "test": "test",
-        "build": "build",
-        "ci": "continuous integration",
-        "style": "style",
-        "revert": "revert",
-        "chore": "maintenance",
-        "security": "security",
-        "merge": "merge",
-        "other": "uncategorized"
-    }
+BREAKING_PATTERN = re.compile(r"(?im)^\s*BREAKING(?:[\s-]+CHANGE)?\s*:")
 
-    group_names = {
-        "feat": "features",
-        "fix": "bug_fixes",
-        "docs": "documentation",
-        "perf": "performance",
-        "refactor": "refactoring",
-        "test": "tests",
-        "build": "build",
-        "ci": "ci",
-        "style": "style",
-        "revert": "reverts",
-        "chore": "maintenance",
-        "security": "security",
-        "merge": "merges",
-        "other": "other"
-    }
 
-    patterns = [
-        (
-            "security",
+VERSION_NUMBERS_PATTERN = re.compile(r"\d+")
+
+
+RELEASE_TAG_PATTERN = re.compile(r"v?\d+\.\d+\.\d+")
+
+
+SEMVER_PATTERN = re.compile(
+    r"^(?P<prefix>[vV]?)"
+    r"(?P<major>0|[1-9]\d*)\."
+    r"(?P<minor>0|[1-9]\d*)\."
+    r"(?P<patch>0|[1-9]\d*)"
+    r"(?:-(?P<prerelease>(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?"
+    r"(?:\+(?P<build>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
+)
+
+
+HEURISTIC_PATTERNS = (
+    (
+        "security",
+        re.compile(
             r"^(?:security\b|segurança\b|corrige vulnerabilidade\b|"
-            r"fix(?:es|ed)? security\b|fix(?:es|ed)? vulnerability\b)"
+            r"fix(?:es|ed)? security\b|fix(?:es|ed)? vulnerability\b)",
+            re.IGNORECASE,
         ),
-        (
-            "revert",
-            r"^(?:revert(?:ed)?\b|reverte(?:r|u|ndo)?\b)"
-        ),
-        (
-            "merge",
-            r"^merge\b"
-        ),
-        (
-            "docs",
+    ),
+    (
+        "revert",
+        re.compile(r"^(?:revert(?:ed)?\b|reverte(?:r|u|ndo)?\b)", re.IGNORECASE),
+    ),
+    ("merge", re.compile(r"^merge\b", re.IGNORECASE)),
+    (
+        "docs",
+        re.compile(
             r"^(?:docs?\b|documenta(?:ção|r)\b|"
             r"atualiza(?:r)? documentação\b|readme\b|manual\b|guia\b|"
-            r"update (?:the )?docs?\b|write docs?\b)"
+            r"update (?:the )?docs?\b|write docs?\b)",
+            re.IGNORECASE,
         ),
-        (
-            "test",
+    ),
+    (
+        "test",
+        re.compile(
             r"^(?:test(?:s|ing)?\b|add tests?\b|"
-            r"adiciona testes?\b|cria testes?\b|cobertura de testes\b)"
+            r"adiciona testes?\b|cria testes?\b|cobertura de testes\b)",
+            re.IGNORECASE,
         ),
-        (
-            "perf",
+    ),
+    (
+        "perf",
+        re.compile(
             r"^(?:perf\b|performance\b|"
             r"optim(?:ize|izes|ized|izing|ization)\b|"
             r"optimise\b|otimiza(?:r|ndo|do)?\b|"
-            r"melhora performance\b|improve performance\b)"
+            r"melhora performance\b|improve performance\b)",
+            re.IGNORECASE,
         ),
-        (
-            "refactor",
+    ),
+    (
+        "refactor",
+        re.compile(
             r"^(?:refactor(?:ing|ed)?\b|"
-            r"refatora(?:r|ndo|do)?\b|reestrutura(?:r|ndo|do)?\b)"
+            r"refatora(?:r|ndo|do)?\b|reestrutura(?:r|ndo|do)?\b)",
+            re.IGNORECASE,
         ),
-        (
-            "fix",
+    ),
+    (
+        "fix",
+        re.compile(
             r"^(?:fix(?:es|ed|ing)?\b|hotfix\b|bugfix\b|"
             r"corrige(?:r|ndo|do)?\b|conserta(?:r|ndo|do)?\b|"
-            r"resolve(?:s|d)?\b|resolves\b|soluciona(?:r|ndo|do)?\b)"
+            r"resolve(?:s|d)?\b|resolves\b|soluciona(?:r|ndo|do)?\b)",
+            re.IGNORECASE,
         ),
-        (
-            "feat",
+    ),
+    (
+        "feat",
+        re.compile(
             r"^(?:add(?:s|ed|ing)?\b|implement(?:s|ed|ing)?\b|"
             r"create(?:s|d|ing)?\b|introduz(?:ir|indo|ido)?\b|"
             r"adiciona(?:r|ndo|do)?\b|cria(?:r|ndo|do)?\b|"
             r"implementa(?:r|ndo|do)?\b|"
             r"new feature\b|nova funcionalidade\b|"
-            r"support for\b|suporte a\b)"
+            r"support for\b|suporte a\b)",
+            re.IGNORECASE,
         ),
-        (
-            "ci",
+    ),
+    (
+        "ci",
+        re.compile(
             r"^(?:ci\b|pipeline\b|workflow\b|"
-            r"github actions\b|continuous integration\b)"
+            r"github actions\b|continuous integration\b)",
+            re.IGNORECASE,
         ),
-        (
-            "build",
+    ),
+    (
+        "build",
+        re.compile(
             r"^(?:build\b|deps?\b|dependencies\b|"
             r"dependências\b|atualiza dependências\b|"
-            r"upgrade dependencies\b|update dependencies\b)"
+            r"upgrade dependencies\b|update dependencies\b)",
+            re.IGNORECASE,
         ),
-        (
-            "style",
+    ),
+    (
+        "style",
+        re.compile(
             r"^(?:style\b|format(?:ting)?\b|lint\b|"
-            r"formata(?:r|ndo|do)?\b|ajusta formatação\b)"
+            r"formata(?:r|ndo|do)?\b|ajusta formatação\b)",
+            re.IGNORECASE,
         ),
-        (
-            "chore",
+    ),
+    (
+        "chore",
+        re.compile(
             r"^(?:chore\b|maintenance\b|manutenção\b|"
-            r"cleanup\b|limpeza\b|atualiza configuração\b)"
-        )
-    ]
+            r"cleanup\b|limpeza\b|atualiza configuração\b)",
+            re.IGNORECASE,
+        ),
+    ),
+)
 
-    groups = {
-        name: [] for name in group_names.values()
+
+def _serialize_git_commit(commit, author_key="author") -> dict:
+    return {
+        "hash": commit.hexsha,
+        author_key: commit.author.name,
+        "date": str(commit.committed_datetime),
+        "message": commit.message.strip(),
     }
 
+
+def classify_commits(commits: Sequence[object]) -> dict:
+    groups = {name: [] for name in COMMIT_GROUP_NAMES.values()}
     classified_commits = []
-
-    conventional_pattern = re.compile(
-        r"^(?P<type>[a-z][a-z0-9-]*)"
-        r"(?:\((?P<scope>[^()\r\n]+)\))?"
-        r"(?P<breaking>!)?:\s*"
-        r"(?P<description>.+)$",
-        re.IGNORECASE
-    )
-
-    bracket_pattern = re.compile(
-        r"^\[(?P<type>[a-z][a-z0-9-]*)\]\s*(?P<description>.+)$",
-        re.IGNORECASE
-    )
 
     for commit in commits:
         if isinstance(commit, dict):
@@ -187,8 +243,8 @@ def classify_commits(commits: Sequence[object]) -> dict:
             item = {
                 "hash": getattr(commit, "hexsha", None),
                 "author": getattr(author, "name", None),
-                "date": str(committed_datetime) if committed_datetime else None,
-                "message": getattr(commit, "message", str(commit)).strip()
+                "date": (str(committed_datetime) if committed_datetime else None),
+                "message": getattr(commit, "message", str(commit)).strip(),
             }
 
         if not item.get("author"):
@@ -211,18 +267,13 @@ def classify_commits(commits: Sequence[object]) -> dict:
         confidence = 0.0
         classified_by = "fallback"
 
-        breaking = bool(
-            re.search(
-                r"(?im)^\s*BREAKING(?:[\s-]+CHANGE)?\s*:",
-                body
-            )
-        )
+        breaking = bool(BREAKING_PATTERN.search(body))
 
-        match = conventional_pattern.match(subject)
+        match = CONVENTIONAL_PATTERN.match(subject)
 
         if match:
             raw_type = match.group("type").lower()
-            normalized_type = aliases.get(raw_type)
+            normalized_type = COMMIT_ALIASES.get(raw_type)
 
             if normalized_type:
                 commit_type = normalized_type
@@ -233,12 +284,11 @@ def classify_commits(commits: Sequence[object]) -> dict:
                 classified_by = "conventional"
 
         if not commit_type:
-
-            match = bracket_pattern.match(subject)
+            match = BRACKET_PATTERN.match(subject)
 
             if match:
                 raw_type = match.group("type").lower()
-                normalized_type = aliases.get(raw_type)
+                normalized_type = COMMIT_ALIASES.get(raw_type)
 
                 if normalized_type:
                     commit_type = normalized_type
@@ -247,10 +297,8 @@ def classify_commits(commits: Sequence[object]) -> dict:
                     classified_by = "bracket-prefix"
 
         if not commit_type:
-
-            for category, pattern in patterns:
-
-                if re.search(pattern, subject, re.IGNORECASE):
+            for category, pattern in HEURISTIC_PATTERNS:
+                if pattern.search(subject):
                     commit_type = category
                     confidence = 0.85
                     classified_by = "heuristic"
@@ -272,41 +320,31 @@ def classify_commits(commits: Sequence[object]) -> dict:
         else:
             semver = None
 
-        item.update({
-            "type": commit_type,
-            "category": labels[commit_type],
-            "scope": scope,
-            "description": description,
-            "breaking": breaking,
-            "semver": semver,
-            "confidence": confidence,
-            "classified_by": classified_by
-        })
+        item.update(
+            {
+                "type": commit_type,
+                "category": COMMIT_LABELS[commit_type],
+                "scope": scope,
+                "description": description,
+                "breaking": breaking,
+                "semver": semver,
+                "confidence": confidence,
+                "classified_by": classified_by,
+            }
+        )
 
         classified_commits.append(item)
 
-        group = group_names[commit_type]
+        group = COMMIT_GROUP_NAMES[commit_type]
+
         groups[group].append(item)
 
     summary = {
         "total": len(classified_commits),
-        "classified": sum(
-            1 for c in classified_commits if c["type"] != "other"
-        ),
+        "classified": sum(1 for c in classified_commits if c["type"] != "other"),
         "uncategorized": len(groups["other"]),
-        "breaking_changes": sum(
-            1 for c in classified_commits if c["breaking"]
-        ),
-        "groups": {
-            name: len(items)
-            for name, items in groups.items()
-        }
-    }
-
-    bump_priority = {
-        "patch": 1,
-        "minor": 2,
-        "major": 3
+        "breaking_changes": sum(1 for c in classified_commits if c["breaking"]),
+        "groups": {name: len(items) for name, items in groups.items()},
     }
 
     bump = max(
@@ -315,49 +353,37 @@ def classify_commits(commits: Sequence[object]) -> dict:
             for commit in classified_commits
             if commit["semver"] is not None
         ),
-        key=lambda semver: bump_priority[semver],
-        default=None
+        key=lambda semver: BUMP_PRIORITY[semver],
+        default=None,
     )
 
     return {
         "summary": summary,
         "groups": groups,
         "commits": classified_commits,
-        "bump": bump
+        "bump": bump,
     }
 
 
-
 def extract_version(version: str) -> list[int]:
-    numbers = [int(n) for n in re.findall(r'\d+', str(version))]
+    numbers = [int(n) for n in VERSION_NUMBERS_PATTERN.findall(str(version))]
+
     return (numbers + [0, 0, 0])[:3]
 
+
 def get_latest_release(tags):
-    valid_tags = [
-        tag for tag in tags
-        if re.fullmatch(r'v?\d+\.\d+\.\d+', tag[0])
-    ]
+    valid_tags = [tag for tag in tags if RELEASE_TAG_PATTERN.fullmatch(tag[0])]
 
     if not valid_tags:
         return None
 
-    return max(
-        valid_tags,
-        key=lambda tag: tuple(extract_version(tag[0]))
-    )
+    return max(valid_tags, key=lambda tag: tuple(extract_version(tag[0])))
 
-SEMVER_PATTERN = re.compile(
-    r"^(?P<prefix>[vV]?)"
-    r"(?P<major>0|[1-9]\d*)\."
-    r"(?P<minor>0|[1-9]\d*)\."
-    r"(?P<patch>0|[1-9]\d*)"
-    r"(?:-(?P<prerelease>(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*))*))?"
-    r"(?:\+(?P<build>[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$"
-)
 
 def add_version(version: str | None, bump: str | None) -> str:
     if version is None:
         version = "v0.0.0"
+
     version = version.strip()
 
     if bump is None:
@@ -391,6 +417,7 @@ def add_version(version: str | None, bump: str | None) -> str:
 
     return f"{prefix}{major}.{minor}.{patch}"
 
+
 def get_commits_after_release(repo, release):
     if not release or not release[1]:
         return list(repo.iter_commits())
@@ -399,29 +426,25 @@ def get_commits_after_release(repo, release):
     release_hash = release[1]
 
     for commit in repo.iter_commits(f"{release_hash}..HEAD"):
-        commits.append({
-            "hash": commit.hexsha,
-            "author": commit.author.name,
-            "date": str(commit.committed_datetime),
-            "message": commit.message.strip()
-        })
+        commits.append(_serialize_git_commit(commit))
 
     return commits
 
 
 def group_commits_by_release(path):
     tags = []
-
     repo = Repo(path)
 
     for tag in repo.tags:
         if SEMVER_PATTERN.fullmatch(tag.name):
-            tags.append({
-                "name": tag.name,
-                "hash": tag.commit.hexsha,
-                "commit": tag.commit,
-                "version": extract_version(tag.name)
-            })
+            tags.append(
+                {
+                    "name": tag.name,
+                    "hash": tag.commit.hexsha,
+                    "commit": tag.commit,
+                    "version": extract_version(tag.name),
+                }
+            )
 
     tags.sort(key=lambda t: tuple(t["version"]))
 
@@ -434,42 +457,29 @@ def group_commits_by_release(path):
         release_commit = tag["commit"]
 
         if previous_commit is None:
-            commits = list(
-                repo.iter_commits(release_commit.hexsha)
-            )
+            commits = list(repo.iter_commits(release_commit.hexsha))
+
         else:
             commits = list(
-                repo.iter_commits(
-                    f"{previous_commit.hexsha}..{release_commit.hexsha}"
-                )
+                repo.iter_commits(f"{previous_commit.hexsha}..{release_commit.hexsha}")
             )
 
         result[release_name] = {
             "version": release_name,
             "hash": release_commit.hexsha,
             "date": str(release_commit.committed_datetime),
-            "commits": [
-                {
-                    "hash": commit.hexsha,
-                    "author": commit.author.name,
-                    "date": str(commit.committed_datetime),
-                    "message": commit.message.strip()
-                }
-                for commit in commits
-            ],
-            "report": classify_commits(commits)
+            "commits": [_serialize_git_commit(commit) for commit in commits],
+            "report": classify_commits(commits),
         }
 
         previous_commit = release_commit
 
-
     if tags:
         last_tag = tags[-1]
         unreleased_commits = list(
-            repo.iter_commits(
-                f"{last_tag['commit'].hexsha}..HEAD"
-            )
+            repo.iter_commits(f"{last_tag['commit'].hexsha}..HEAD")
         )
+
     else:
         unreleased_commits = list(repo.iter_commits())
 
@@ -477,16 +487,8 @@ def group_commits_by_release(path):
         "version": None,
         "hash": None,
         "date": None,
-        "commits": [
-            {
-                "hash": commit.hexsha,
-                "author": commit.author.name,
-                "date": str(commit.committed_datetime),
-                "message": commit.message.strip()
-            }
-            for commit in unreleased_commits
-        ],
-        "report": classify_commits(unreleased_commits)
+        "commits": [_serialize_git_commit(commit) for commit in unreleased_commits],
+        "report": classify_commits(unreleased_commits),
     }
 
     return result
@@ -508,31 +510,32 @@ def inspect_repository(path):
         last_release = get_latest_release(tags) or [None, ""]
         new_commits = get_commits_after_release(repo, last_release)
 
-        print(f"\n{BOLD}Repo:         {RESET}{GREEN}{str(Path(path).resolve()).split("/")[-1]}{RESET}")
+        print(
+            f"\n{BOLD}Repo:         {RESET}{GREEN}{str(Path(path).resolve()).split('/')[-1]}{RESET}"
+        )
+
         print(f"{BOLD}Branch:       {RESET}{GREEN}{repo.active_branch.name}{RESET}")
         print(f"{BOLD}Last Release: {RESET}{GREEN}{last_release[0]}{RESET}")
         print(f"{BOLD}Last commit:  {RESET}{GREEN}{repo.head.commit.hexsha[:8]}{RESET}")
         print(f"{BOLD}Git Dir:      {RESET}{GREEN}{repo.git_dir}{RESET}")
 
-        print(f"\n{BOLD}Last Commits{RESET}\n{"=" * 60}")
+        print(f"\n{BOLD}Last Commits{RESET}\n{'=' * 60}")
 
         for commit in repo.iter_commits():
-            commits.append({
-                "hash": commit.hexsha,
-                "autor": commit.author.name,
-                "date": str(commit.committed_datetime),
-                "message": commit.message.strip()
-            })
+            commits.append(_serialize_git_commit(commit, author_key="autor"))
+
             if len(commits) < 10:
-                print(f"""- {commit.hexsha[:8]} {DIM}({commit.author.name}){RESET}
+                print(
+                    f"""- {commit.hexsha[:8]} {DIM}({commit.author.name}){RESET}
     - {commit.message.strip()}
     - {DIM}{str(commit.committed_datetime)}{RESET}
-""")
+"""
+                )
         else:
             if len(tags) > 10:
-                print(fr"\ And more {len(commits) - 10}")
+                print(rf"\ And more {len(commits) - 10}")
 
-        print(f"\n{BOLD}Tags{RESET}\n{"="*60}")
+        print(f"\n{BOLD}Tags{RESET}\n{'=' * 60}")
 
         biggest = 0
         tags.reverse()
@@ -544,15 +547,28 @@ def inspect_repository(path):
         for tag in tags:
             if i <= 10:
                 i += 1
-                padding = " " + " " * (biggest - len(tag[0])) if len(tag[0]) <= biggest else ""
-                print(f"- {tag[0]} {padding} {DIM}({tag[-1][:8]}){RESET}")
+                padding = (
+                    " " + " " * (biggest - len(tag[0]))
+                    if len(tag[0]) <= biggest
+                    else ""
+                )
+                print(f"- {tag[0]} {padding} " f"{DIM}({tag[-1][:8]}){RESET}")
+
         else:
             if len(tags) > 10:
                 print(rf"\ And more {len(tags) - 10}")
 
     except InvalidGitRepositoryError:
         print("Error: dir ins't a Git repo.")
+
     except Exception as e:
         print(f"Error: {e}")
 
-    return {"commits": commits, "tags": tags, "new_commits": new_commits, "n_new_commits": len(new_commits), "last_release": last_release, "report": classify_commits(new_commits)}
+    return {
+        "commits": commits,
+        "tags": tags,
+        "new_commits": new_commits,
+        "n_new_commits": len(new_commits),
+        "last_release": last_release,
+        "report": classify_commits(new_commits),
+    }

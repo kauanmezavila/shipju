@@ -1,3 +1,8 @@
+# ===============================================================
+# This package was generated using ChatGPT
+# Why? Because i was to bored to search and write every ANSI code
+# ===============================================================
+
 RESET = "\033[0m"
 END = RESET
 

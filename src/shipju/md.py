@@ -2,7 +2,12 @@ def create_changelog(version, precontent, commits, number_newcommits, report):
     commits_report = {}
 
     for group, commits in report["groups"].items():
-        commits_report[group] = ['\n'.join(f"""- **{commit["hash"][:8]}** (*{commit["author"]}*)\n    - {commit["message"].replace('\n', '\n>      ')}\n    - {commit["date"]}\n""" for commit in commits)]
+        commits_report[group] = [
+            "\n".join(
+                f"""- **{commit["hash"][:8]}** (*{commit["author"]}*)\n    - {commit["message"].replace('\n', '\n>      ')}\n    - {commit["date"]}\n"""
+                for commit in commits
+            )
+        ]
 
     delete_groups = []
     for group, commits in commits_report.items():
@@ -13,10 +18,10 @@ def create_changelog(version, precontent, commits, number_newcommits, report):
         commits_report.pop(group, None)
 
     report_string = "\n\n".join(
-        f"### {group.replace('_', ' ').title()}\n{"".join(commits)}"
+        f"### {group.replace('_', ' ').title()}\n{" ".join(commits)}"
         for group, commits in commits_report.items()
     )
-    
+
     changelog = f"""# {version}
 
 ## Summary
@@ -36,6 +41,7 @@ def create_changelog(version, precontent, commits, number_newcommits, report):
 
 {precontent}"""
     return changelog
+
 
 def write_md(name, content):
     with open(name, "w", encoding="utf-8") as file:
