@@ -2,6 +2,7 @@ import argparse
 
 from pathlib import Path
 
+from . import __version__
 from .colors import *
 from .engine import *
 from .md import *
@@ -28,26 +29,24 @@ def banner():
 {gradient("============================================", (0, 0, 255), (255, 0, 0), bright=True)}
 > The Release Assistant, by {gradient("Kauan M.", (0, 0, 255), (255, 0, 0), bright=True)}
 {DIM}> {gradient("[https://github.com/kauanmezavila/shipju]", (0, 0, 255), (255, 0, 0), bright=True)}{DIM}{RESET}
-""")
-
+""")    
 
 
 def main():
-    banner()
     parser = argparse.ArgumentParser(
-        description="ShipJu - The Release Assistent"
+        description="ShipJu - The Release Assistant"
     )
 
     parser.add_argument(
-        "-v", 
-        "--version", 
-        action="store_true", 
-        help="Shows the version"   
+        "-v",
+        "--version",
+        action="store_true",
+        help="Shows the version"
     )
 
     subparsers = parser.add_subparsers(
         dest="command",
-        required=True
+        required=False
     )
 
     inspect_parser = subparsers.add_parser(
@@ -62,19 +61,17 @@ def main():
         help="The path of the Git Repo"
     )
 
-
     write_parser = subparsers.add_parser(
-            "write",
-            help="Write the changelog"
-        )
-    
+        "write",
+        help="Write the changelog"
+    )
+
     write_parser.add_argument(
         "path",
         nargs="?",
         default=".",
         help="The path of the Git Repo"
     )
-
 
     backfill_parser = subparsers.add_parser(
         "backfill",
@@ -89,35 +86,67 @@ def main():
     )
 
     backfill_parser.add_argument(
-        "-d", 
-        "--dry-run", 
-        action="store_true", 
+        "-d",
+        "--dry-run",
+        action="store_true",
         help="Run without writing"
     )
 
     backfill_parser.add_argument(
-        "-n", 
-        "--no-ignore", 
-        action="store_true", 
-        help="Don't ignore nothing, disables the filter"
+        "-n",
+        "--no-ignore",
+        action="store_true",
+        help="Don't ignore anything, disables the filter"
     )
 
     backfill_parser.add_argument(
-        "-f", 
-        "--folder", 
-        action="store_true", 
+        "-f",
+        "--folder",
+        action="store_true",
         help="Organizes in folders besides a single file, good for large repos"
     )
-    
+
+    # UTILS
+    utils_parser = subparsers.add_parser(
+        "utils",
+        help="Utilities for you"
+    )
+
+    utils_subparsers = utils_parser.add_subparsers(
+        dest="utils_command",
+        required=True
+    )
+
+    # UTILS GIT
+    git_parser = utils_subparsers.add_parser(
+        "git",
+        help="Git utility functions"
+    )
+
+    git_subparsers = git_parser.add_subparsers(
+        dest="git_command",
+        required=True
+    )
+
+    # Git branches
+    branches_parser = git_subparsers.add_parser(
+        "list",
+        help="List repository branches"
+    )
 
     args = parser.parse_args()
 
-    if args.command == "inspect":
+    if args.version:
+        print(gradient("ShipJu", (255, 0,0), (0, 0, 255)), __version__)
+
+    if not args.version:
+        banner()
+
+    elif args.command == "inspect":
         data = inspect_repository(Path(args.path).resolve())
         result = classify_commits(data["new_commits"])
 
         for category, items in result["groups"].items():
-
             if not items:
                 continue
 
@@ -126,10 +155,10 @@ def main():
             for commit in items:
                 print(f"- {commit['description']}")
 
-        print(f"\n{BOLD}Recommended next version: {GREEN}{add_version(None if data["last_release"][0] == "None" else data["last_release"][0], result["bump"])}{RESET}")
+        print(f"\n{BOLD}Recommended next version: {GREEN}{add_version(None if data['last_release'][0] == 'None' else data['last_release'][0], result['bump'])}{RESET}")
         print(f"\n{DIM}To write the changelog, run: {YELLOW}shipju write {args.path}{RESET}")
 
-    if args.command == "write":
+    elif args.command == "write":
         data = inspect_repository(Path(args.path).resolve())
         result = classify_commits(data["new_commits"])
 
@@ -145,26 +174,24 @@ def main():
 
         name = "CHANGELOG.md"
         try:
-            with open(Path(args.path).resolve() / "CHANGELOG.md", 'r', encoding='utf-8') as file:
+            with open(Path(args.path).resolve() / "CHANGELOG.md", "r", encoding="utf-8") as file:
                 content = file.read()
 
-        # Prevents that if the program don't find the CHANGELOG.md file, it will create a new one without overwriting any existing file.
-        except:
+        except FileNotFoundError:
             content = ""
             name = "CHANGELOG-safe.md"
 
         write_md(Path(args.path).resolve() / name, create_changelog(add_version(None if data["last_release"][0] == "None" else data["last_release"][0], result["bump"]), content, data["new_commits"], data["n_new_commits"], data["report"]))
 
-    if args.command == "backfill":
+    elif args.command == "backfill":
         content_cache = ""
         n_content_cache = 0
 
         def state_folders(use, value):
             if use:
                 return fr"""- Created folders: {GREEN}{value}{RESET}
-{DIM}  \[Valid versions]{RESET}"""
-            else:
-                return ""
+{DIM}  [Valid versions]{RESET}"""
+            return ""
 
         if not args.dry_run:
             state = " and writing"
@@ -175,7 +202,8 @@ def main():
             state2 = "readed"
 
         print(f"{YELLOW}Starting to read all git commits...{RESET}")
-        data =  group_commits_by_release(args.path)
+
+        data = group_commits_by_release(args.path)
 
         print(f"\nFiltering{state}...")
 
@@ -187,45 +215,39 @@ def main():
         for release_name, release_data in data.items():
             n_releases += 1
 
-            # Logic for ignoring or not unreleased
+            # Ignore unreleased
             if args.no_ignore:
-                    run = True
-
+                run = True
             else:
-                if release_name != "unreleased":
-                    run = True
-                else:
-                    run = False
+                run = release_name != "unreleased"
 
-            if run == True:
+            if run:
                 n_valid += 1
 
-                # Logic for ignoring or not 0 commits
+                # Ignore empty releases
                 if args.no_ignore:
                     run = True
-
                 else:
-                    if len(release_data["commits"]) > 0:
-                        run = True
-                    else:
-                        run = False
+                    run = len(release_data["commits"]) > 0
+
+                    if not run:
                         n_inblank += 1
 
                 if run:
                     for category, items in release_data["report"]["groups"].items():
                         if not items:
                             continue
-            
+
                     name = "CHANGELOG.md"
                     file_path = Path(args.path).resolve() / name
                     if file_path.is_file():
-                        with open(Path(args.path).resolve() / "CHANGELOG.md", 'r', encoding='utf-8') as file:
+                        with open(file_path, "r", encoding="utf-8") as file:
                             content = file.read()
 
                     else:
                         file_path = Path(args.path).resolve() / "CHANGELOG-safe.md"
                         if file_path.is_file():
-                            with open(Path(args.path).resolve() / "CHANGELOG-safe.md", 'r', encoding='utf-8') as file:
+                            with open(file_path, "r", encoding="utf-8") as file:
                                 content = file.read()
 
                         else:
@@ -235,10 +257,9 @@ def main():
                         write_md(Path(args.path).resolve() / "CHANGELOG-safe.md", create_changelog(release_name, content, release_data["commits"], len(release_data["commits"]), release_data["report"]))
 
                     if not args.dry_run and args.folder:
-                        Path(Path(args.path).resolve() / "releases" / release_name).mkdir(parents=True, exist_ok=True)
+                        Path(Path(args.path).resolve() / "releases"/ release_name).mkdir(parents=True, exist_ok=True)
                         n_folders += 1
-                        write_md(Path(args.path).resolve() / "releases" / release_name / "CHANGELOG-safe.md", create_changelog(release_name, content, release_data["commits"], len(release_data["commits"]), release_data["report"]))       
-                    
+                        write_md(Path(args.path).resolve() / "releases" / release_name / "CHANGELOG-safe.md", create_changelog(release_name, content, release_data["commits"], len(release_data["commits"]), release_data["report"]))
                     else:
                         if not args.folder:
                             content_cache += create_changelog(release_name, content_cache, release_data["commits"], len(release_data["commits"]), release_data["report"])
@@ -249,15 +270,65 @@ def main():
         print(f"\n{GREEN}Backfilling concluded!{RESET}")
         print(fr"""Some stats of what was {GREEN}{state2}{RESET} and what was {BRIGHT_RED}not{RESET}:
 - Identified releases: {YELLOW}{n_releases}{RESET}
-{DIM}  \[All iterations]{RESET}
+{DIM}  [All iterations]{RESET}
 - Ignored: {BRIGHT_RED}{n_inblank + (n_releases - n_valid)}{RESET}
-{DIM}  \[0 commits, unreleased]{RESET}
+{DIM}  [0 commits, unreleased]{RESET}
 - {state2.capitalize()}: {GREEN}{n_valid - n_inblank}{RESET}
-{DIM}  \[Valid versions]{RESET}
+{DIM}  [Valid versions]{RESET}
 {state_folders(args.folder, n_folders + 1)}
 """)
         if args.dry_run and not args.folder:
             print(f"{BOLD}Expected lines to write: {GREEN}{n_content_cache * 2}{RESET}")
-        
         if args.dry_run and args.folder:
             print(f"{BOLD}Expected folders + files: {GREEN}{n_folders + 1 + (n_valid - n_inblank)}{RESET}")
+
+    elif args.command == "utils":
+
+        if args.utils_command == "git":
+            if args.git_command == "list":
+                print(fr"""
+{BOLD}Git releases/tags cheatsheet{RESET}
+{BOLD}- Tags creation:{RESET}
+    - {UNDERLINE}Create light tag on the actual commit:{RESET}
+        {GREEN}git tag v1.0.0{RESET}
+
+    - {UNDERLINE}Create a tag with annotation:{RESET}
+        {GREEN}git tag -a v1.0.0 -m "Release version 1.0.0"{RESET}
+
+    - {UNDERLINE}Create a tag with signature (requires a GPG key):{RESET}
+        {GREEN}git tag -s v1.0.0 -m "Signed"{RESET}
+
+    - {UNDERLINE}Create a tag on a specific commit (using hash):{RESET}
+        {GREEN}git tag -a v1.0.0 <commit-hash>{RESET}
+
+{BOLD}- Tag excluding:{RESET}
+    - {UNDERLINE}Exclude local tag:{RESET}
+        {GREEN}git tag -d v1.0.0{RESET}
+
+    - {UNDERLINE}Exclude remote tag:{RESET}
+        {GREEN}git push origin --delete v1.0.0{RESET}
+
+{BOLD}- Visualization and inspection:{RESET}
+    - {UNDERLINE}List all tags:{RESET}
+        {GREEN}git tag{RESET}
+
+    - {UNDERLINE}List tags with a filter (ex: all ones that starts with "v1"):{RESET}
+        {GREEN}git tag -l "v1.*"{RESET}
+
+    - {UNDERLINE}See details about a specific tag (metadata and commits):{RESET}
+        {GREEN}git show v1.0.0{RESET}
+
+    - {UNDERLINE}Tag checkout (in detached HEAD mode or creating a branch):{RESET}
+        {GREEN}git checkout v1.0.0{RESET}
+        {GREEN}git checkout -b feature-branch v1.0.0{RESET}
+        {DIM}\[to create a branch with a tag]{RESET}
+
+{BOLD}- Remote sync{RESET}
+    Tags are not automaticaly sended with git push
+
+    - {UNDERLINE}Send a specific tag to the remote:{RESET}
+        {GREEN}git push origin v1.0.0{RESET}
+
+    - {UNDERLINE}Send ALL local tags to the remote:{RESET}
+        {GREEN}git push origin --tags{RESET}
+""")

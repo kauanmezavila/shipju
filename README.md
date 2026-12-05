@@ -1,7 +1,7 @@
 <div align="center">
   <h1>ShipJu</h1>
   <p>The Release Assistent</p>
-  <p><b>v0.2.3: The FAST backfiller</b></p>
+  <p><b>v0.2.4: The releaser assistant</b></p>
 </div>
 
 # What it is
