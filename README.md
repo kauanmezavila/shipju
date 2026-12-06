@@ -102,3 +102,19 @@ And here the results
 
 Summaryzing everything, everything is faster, but `backfill --dry-run` shows something cool:
 constant caching + constant redundancie + constant recompiling can mess A LOT on your code.
+
+# Notes for DEVS
+
+About the `make` file, i designed it to cover all the problems that i haved during the development (just 2...):
+
+- The first thing, testing the new version: for it `make compile` (don't REALLY compile the code) will uninstall
+  and reinstall the new code, but if you don't previous have it, the command may install it
+
+- The second was some errors of the pipx json missing for some reason, so `make sanitize` may resolve your problems,
+  it will make a .venv backup and delete the previous .venv, after that you can just run `make install` or `make compile`
+
+Now about the engine, only God and ChatGPT may know how it works, because i DON'T. If you try to implement something i may
+recommend you to gentle ask some AI to make it for you.
+
+At final, about the .md's generations; it have a LOT to improve, so if want to make something i higly recommend look for ways
+to make README.md's too or just something that you want to see! (like automated program binaries creation or install steps)
