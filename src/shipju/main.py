@@ -2,10 +2,19 @@ import argparse
 
 from pathlib import Path
 
-from . import __version__
 from .colors import *
 from .engine import *
 from .md import *
+
+import subprocess, json
+
+def pipx_metadata(package: str) -> dict:
+    result = subprocess.run(
+        ["pipx", "list", "--json"],
+        capture_output=True, text=True, check=True
+    )
+    data = json.loads(result.stdout)
+    return data["venvs"][package]["metadata"]["main_package"]
 
 # Default banner
 #           _____ _     _            _       
@@ -128,8 +137,8 @@ def main():
         required=True
     )
 
-    # Git branches
-    branches_parser = git_subparsers.add_parser(
+    # Git commands list
+    list_parser = git_subparsers.add_parser(
         "list",
         help="List repository branches"
     )
@@ -137,12 +146,13 @@ def main():
     args = parser.parse_args()
 
     if args.version:
-        print(gradient("ShipJu", (255, 0,0), (0, 0, 255)), __version__)
+        info = pipx_metadata("shipju")
+        print(gradient("ShipJu", (255, 0,0), (0, 0, 255)), info["package_version"])
+        return
 
-    if not args.version:
-        banner()
+    banner()
 
-    elif args.command == "inspect":
+    if args.command == "inspect":
         data = inspect_repository(Path(args.path).resolve())
         result = classify_commits(data["new_commits"])
 
